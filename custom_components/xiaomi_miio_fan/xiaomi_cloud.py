@@ -4,8 +4,9 @@ QR login and Mi Home request signing are adapted from Xiaomi Cloud Tokens Extrac
 Copyright (c) 2020 Piotr Machowski. See LICENSE.xiaomi-cloud-tokens-extractor.
 """
 
-from asyncio import timeout
+from asyncio import sleep, timeout
 from base64 import b64decode, b64encode
+from collections.abc import Callable
 from dataclasses import dataclass, field
 import hashlib
 from ipaddress import IPv4Address
@@ -15,7 +16,7 @@ from secrets import token_bytes
 from time import monotonic, time
 from typing import Any
 
-from aiohttp import ClientError, ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientSession, ClientTimeout, ConnectionTimeoutError
 from cryptography.hazmat.decrepit.ciphers.algorithms import ARC4
 from cryptography.hazmat.primitives.ciphers import Cipher
 from yarl import URL
@@ -26,7 +27,7 @@ REGIONS = ("cn", "de", "us", "ru", "tw", "sg", "in", "i2")
 ACCOUNT_HOST = "account.xiaomi.com"
 STS_HOST = "sts.api.io.mi.com"
 REQUEST_TIMEOUT = ClientTimeout(total=12)
-POLL_TIMEOUT = ClientTimeout(total=8)
+POLL_TIMEOUT = ClientTimeout(total=35, connect=12)
 TOKEN_PATTERN = re.compile(r"[0-9a-fA-F]{32}")
 
 
@@ -43,6 +44,7 @@ class QrLogin:
     """Short-lived Xiaomi Account login challenge."""
 
     image_url: URL = field(repr=False)
+    login_url: URL = field(repr=False)
     poll_url: URL = field(repr=False)
     expires_at: float
 
@@ -58,7 +60,7 @@ class CloudFan:
 
 
 def _xiaomi_url(value: str, host: str, *, allow_subdomains: bool = False) -> URL:
-    url = URL(value)
+    url = URL(value, encoded=True)
     valid_host = url.host == host or (
         allow_subdomains and (url.host or "").endswith(f".{host}")
     )
@@ -80,7 +82,7 @@ def _read_json(raw: str) -> dict[str, Any]:
     return data
 
 
-async def async_start_qr_login() -> QrLogin:
+async def _async_start_qr_login(session: ClientSession) -> QrLogin:
     """Request a QR code from Xiaomi without sending account credentials."""
     params = {
         "_qrsize": "480",
@@ -92,64 +94,76 @@ async def async_start_qr_login() -> QrLogin:
         "_locale": "en_GB",
         "_dc": str(int(time() * 1000)),
     }
+    async with session.get(
+        f"https://{ACCOUNT_HOST}/longPolling/loginUrl",
+        params=params,
+        allow_redirects=False,
+    ) as response:
+        if response.status != 200:
+            raise CloudError
+        data = _read_json(await response.text())
+    lifetime = max(0, min(int(data["timeout"]), 300))
+    return QrLogin(
+        _xiaomi_url(data["qr"], ACCOUNT_HOST, allow_subdomains=True),
+        _xiaomi_url(data["loginUrl"], ACCOUNT_HOST, allow_subdomains=True),
+        _xiaomi_url(data["lp"], ACCOUNT_HOST, allow_subdomains=True),
+        monotonic() + lifetime,
+    )
+
+
+async def _async_wait_for_approval(
+    session: ClientSession, login: QrLogin
+) -> dict[str, Any]:
+    """Keep the Xiaomi approval channel open until the challenge expires."""
     try:
-        async with (
-            ClientSession(timeout=REQUEST_TIMEOUT, trust_env=True) as session,
-            session.get(
-                f"https://{ACCOUNT_HOST}/longPolling/loginUrl",
-                params=params,
-                allow_redirects=False,
-            ) as response,
-        ):
-            if response.status != 200:
-                raise CloudError
-            data = _read_json(await response.text())
-        timeout = max(0, min(int(data["timeout"]), 300))
-        return QrLogin(
-            _xiaomi_url(data["qr"], ACCOUNT_HOST, allow_subdomains=True),
-            _xiaomi_url(data["lp"], ACCOUNT_HOST, allow_subdomains=True),
-            monotonic() + timeout,
-        )
-    except (ClientError, TimeoutError, KeyError, TypeError, ValueError):
-        raise CloudError from None
+        async with timeout(login.expires_at - monotonic()):
+            while True:
+                try:
+                    async with session.get(
+                        login.poll_url, timeout=POLL_TIMEOUT, allow_redirects=False
+                    ) as response:
+                        if response.status == 200:
+                            return _read_json(await response.text())
+                        if response.status not in (204, 408, 504):
+                            raise CloudError
+                except ConnectionTimeoutError as err:
+                    raise CloudError from err
+                except TimeoutError:
+                    pass
+                await sleep(0.5)
+    except TimeoutError:
+        raise LoginExpiredError from None
 
 
-async def async_get_cloud_fans(login: QrLogin, region: str) -> list[CloudFan] | None:
-    """Return supported fans or None while Xiaomi is waiting for approval."""
-    if monotonic() >= login.expires_at:
-        raise LoginExpiredError
+async def async_get_cloud_fans(
+    region: str, on_login_ready: Callable[[QrLogin], None]
+) -> list[CloudFan]:
+    """Publish a QR challenge and collect fans through the same Xiaomi session."""
     if region not in REGIONS:
         raise CloudError
 
     try:
-        async with (
-            timeout(45),
-            ClientSession(timeout=REQUEST_TIMEOUT, trust_env=True) as session,
-        ):
-            try:
+        async with ClientSession(timeout=REQUEST_TIMEOUT, trust_env=True) as session:
+            login = await _async_start_qr_login(session)
+            on_login_ready(login)
+            auth = await _async_wait_for_approval(session, login)
+
+            async with timeout(45):
                 async with session.get(
-                    login.poll_url, timeout=POLL_TIMEOUT, allow_redirects=False
+                    _xiaomi_url(auth["location"], STS_HOST),
+                    headers={"Content-Type": "application/x-www-form-urlencoded"},
+                    allow_redirects=False,
                 ) as response:
-                    if response.status in (204, 408, 504):
-                        return None
-                    if response.status != 200:
+                    if response.status != 200 or "serviceToken" not in response.cookies:
                         raise CloudError
-                    auth = _read_json(await response.text())
-            except TimeoutError:
-                return None
-
-            async with session.get(
-                _xiaomi_url(auth["location"], STS_HOST),
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                allow_redirects=False,
-            ) as response:
-                if response.status != 200 or "serviceToken" not in response.cookies:
-                    raise CloudError
-                service_token = response.cookies["serviceToken"].value
-
-            return await _async_list_fans(
-                session, region, str(auth["userId"]), service_token, auth["ssecurity"]
-            )
+                    service_token = response.cookies["serviceToken"].value
+                return await _async_list_fans(
+                    session,
+                    region,
+                    str(auth["userId"]),
+                    service_token,
+                    auth["ssecurity"],
+                )
     except (ClientError, TimeoutError, KeyError, TypeError, ValueError):
         raise CloudError from None
 
