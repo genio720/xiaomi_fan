@@ -870,17 +870,21 @@ async def async_setup_platform(hass, config, async_add_entities, discovery_info=
         except DeviceException as ex:
             raise PlatformNotReady from ex
 
-    return _async_add_fan(hass, config, async_add_entities, model, unique_id)
+    return (
+        _async_add_fan(hass, config, async_add_entities, model, unique_id) is not None
+    )
 
 
 async def async_setup_entry(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     """Set up a fan from a UI config entry."""
-    if not _async_add_fan(
+    device = _async_add_fan(
         hass, entry.data, async_add_entities, entry.data[CONF_MODEL], entry.unique_id
-    ):
+    )
+    if device is None:
         raise ConfigEntryError("Could not set up Xiaomi fan")
+    entry.runtime_data = device
 
 
 @callback
@@ -1009,13 +1013,13 @@ def _async_add_fan(hass, config, async_add_entities, model, unique_id):
             "and provide the following data: %s",
             model,
         )
-        return False
+        return None
 
     if DATA_KEY not in hass.data:
         hass.data[DATA_KEY] = {}
         _async_register_services(hass)
     async_add_entities([device], update_before_add=True)
-    return True
+    return device
 
 
 @callback

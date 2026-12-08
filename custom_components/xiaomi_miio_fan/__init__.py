@@ -4,12 +4,15 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-PLATFORMS = (Platform.FAN,)
+CONTROL_PLATFORMS = (Platform.NUMBER, Platform.SWITCH, Platform.SELECT, Platform.BUTTON)
+PLATFORMS = (Platform.FAN, *CONTROL_PLATFORMS)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up a fan configured through the UI."""
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # The controls follow the fan entity created by the first platform.
+    await hass.config_entries.async_forward_entry_setups(entry, (Platform.FAN,))
+    await hass.config_entries.async_forward_entry_setups(entry, CONTROL_PLATFORMS)
     return True
 
 

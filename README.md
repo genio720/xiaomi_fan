@@ -116,6 +116,8 @@ In Home Assistant, open **Settings → Devices & services → Add integration** 
 
 To update the address, token, name, or model later, open the integration entry's menu and select **Reconfigure**. The QR login is adapted from [Xiaomi Cloud Tokens Extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor).
 
+Standing Fan 2 variants P18 and P30 configured through the UI show **Speed**, **Speed level**, **Oscillation**, and **Wind mode** under **Controls** on the device page. Models with the standard direction action also show **Turn left** and **Turn right**. The controls share the existing fan's state and can be added to dashboards or used in automations. For a widget that sets the wind mode, call `select.select_option` on the Wind mode entity with `direct` or `ambient`.
+
 ### YAML configuration
 
 Existing YAML configuration continues to work, including advanced options such as `preset_modes_override`. To move a fan from YAML to the UI, remove its YAML entry, restart Home Assistant, then add the fan through the integration. Check the entity ID after switching if you use it in automations.
