@@ -73,6 +73,43 @@
       "reconfigure_successful": "Se reconfiguró el ventilador."
     }
   },
+  "entity": {
+    "select": {
+      "wind_mode": {
+        "name": "Modo de viento",
+        "state": {
+          "direct": "Directo",
+          "ambient": "Ambiente"
+        }
+      },
+      "speed_level": {
+        "name": "Nivel de velocidad"
+      }
+    },
+    "number": {
+      "speed": {
+        "name": "Velocidad"
+      }
+    },
+    "switch": {
+      "oscillation": {
+        "name": "Oscilación"
+      }
+    },
+    "button": {
+      "turn_left": {
+        "name": "Girar a la izquierda"
+      },
+      "turn_right": {
+        "name": "Girar a la derecha"
+      }
+    }
+  },
+  "exceptions": {
+    "control_unconfirmed": {
+      "message": "El ventilador no confirmó el ajuste solicitado."
+    }
+  },
   "selector": {
     "model_override": {
       "options": {

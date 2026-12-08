@@ -73,6 +73,43 @@
       "reconfigure_successful": "The fan was reconfigured."
     }
   },
+  "entity": {
+    "select": {
+      "wind_mode": {
+        "name": "Wind mode",
+        "state": {
+          "direct": "Direct",
+          "ambient": "Ambient"
+        }
+      },
+      "speed_level": {
+        "name": "Speed level"
+      }
+    },
+    "number": {
+      "speed": {
+        "name": "Speed"
+      }
+    },
+    "switch": {
+      "oscillation": {
+        "name": "Oscillation"
+      }
+    },
+    "button": {
+      "turn_left": {
+        "name": "Turn left"
+      },
+      "turn_right": {
+        "name": "Turn right"
+      }
+    }
+  },
+  "exceptions": {
+    "control_unconfirmed": {
+      "message": "The fan did not confirm the requested setting."
+    }
+  },
   "selector": {
     "model_override": {
       "options": {
