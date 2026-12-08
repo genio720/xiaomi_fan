@@ -1,9 +1,11 @@
 """Configure Xiaomi fans from the Home Assistant UI."""
 
+from asyncio import CancelledError, Future, Task, shield
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_TOKEN
+from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
@@ -24,7 +26,6 @@ from .xiaomi_cloud import (
     LoginExpiredError,
     QrLogin,
     async_get_cloud_fans,
-    async_start_qr_login,
 )
 
 MODEL_AUTO = "auto"
@@ -40,7 +41,10 @@ class XiaomiFanConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Keep in-progress cloud credentials scoped to this flow."""
-        self._cloud_login: tuple[QrLogin, str] | None = None
+        self._cloud_ready: Future[QrLogin | None] | None = None
+        self._cloud_task: Task[None] | None = None
+        self._cloud_region: str | None = None
+        self._cloud_error: str | None = None
         self._cloud_fans: list[CloudFan] = []
         self._cloud_fan: CloudFan | None = None
 
@@ -59,16 +63,78 @@ class XiaomiFanConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_cloud(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose the Xiaomi Home region and request a QR code."""
-        if user_input is not None:
+        """Choose the region and wait for Xiaomi approval in the background."""
+        if self._cloud_task is None:
+            if user_input is None:
+                return self._show_region_form()
+
             region = user_input[CONF_REGION]
-            try:
-                login = await async_start_qr_login()
-            except CloudError:
-                return self._show_region_form(region, "cloud_unavailable")
-            self._cloud_login = (login, region)
-            return await self.async_step_cloud_login()
-        return self._show_region_form()
+            self._cloud_region = region
+            self._cloud_error = None
+            self._cloud_ready = self.hass.loop.create_future()
+            self._cloud_task = self.hass.async_create_background_task(
+                self._async_load_cloud_fans(region, self._cloud_ready),
+                "Xiaomi fan QR login",
+            )
+        return await self._async_show_cloud_progress()
+
+    async def _async_load_cloud_fans(
+        self, region: str, ready: Future[QrLogin | None]
+    ) -> None:
+        """Run the QR exchange and retain the results until the next step."""
+        try:
+            self._cloud_fans = await async_get_cloud_fans(region, ready.set_result)
+        except LoginExpiredError:
+            self._cloud_error = "qr_expired"
+        except CloudError:
+            self._cloud_error = "cloud_unavailable"
+        finally:
+            if not ready.done():
+                ready.set_result(None)
+
+    async def _async_show_cloud_progress(self) -> ConfigFlowResult:
+        """Display Xiaomi's links and advance once the background task finishes."""
+        task = self._cloud_task
+        ready = self._cloud_ready
+        assert task is not None and ready is not None
+        try:
+            login = await shield(ready)
+        except CancelledError:
+            task.cancel()
+            raise
+
+        if login is not None and not task.done():
+            return self.async_show_progress(
+                progress_action="cloud_login",
+                description_placeholders={
+                    "qr_url": str(login.image_url),
+                    "login_url": str(login.login_url),
+                },
+                progress_task=task,
+            )
+
+        await task
+        self._cloud_task = None
+        self._cloud_ready = None
+        if login is None:
+            return self._show_region_form(self._cloud_region, self._cloud_error)
+        return self.async_show_progress_done(
+            next_step_id="cloud_device" if self._cloud_fans else "cloud_retry"
+        )
+
+    async def async_step_cloud_retry(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Offer a new QR challenge after expiry or a failed lookup."""
+        return self._show_region_form(
+            self._cloud_region, self._cloud_error or "no_cloud_fans"
+        )
+
+    @callback
+    def async_remove(self) -> None:
+        """Cancel a QR request even if the first challenge has not arrived yet."""
+        if self._cloud_task is not None and not self._cloud_task.done():
+            self._cloud_task.cancel()
 
     def _show_region_form(
         self, region: str | None = None, error: str | None = None
@@ -87,46 +153,6 @@ class XiaomiFanConfigFlow(ConfigFlow, domain=DOMAIN):
                     )
                 }
             ),
-            errors={"base": error} if error else {},
-        )
-
-    async def async_step_cloud_login(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Continue after the user approves the QR login with Xiaomi."""
-        if self._cloud_login is None:
-            return self._show_region_form()
-        login, region = self._cloud_login
-        if user_input is None:
-            return self._show_qr_form(login)
-
-        try:
-            fans = await async_get_cloud_fans(login, region)
-        except CloudError as err:
-            self._cloud_login = None
-            error = (
-                "qr_expired"
-                if isinstance(err, LoginExpiredError)
-                else "cloud_unavailable"
-            )
-            return self._show_region_form(region, error)
-
-        if fans is None:
-            return self._show_qr_form(login, "qr_pending")
-        self._cloud_login = None
-        if not fans:
-            return self._show_region_form(region, "no_cloud_fans")
-        self._cloud_fans = fans
-        return await self.async_step_cloud_device()
-
-    def _show_qr_form(
-        self, login: QrLogin, error: str | None = None
-    ) -> ConfigFlowResult:
-        """Link the user to Xiaomi's QR code without exposing the poll URL."""
-        return self.async_show_form(
-            step_id="cloud_login",
-            data_schema=vol.Schema({}),
-            description_placeholders={"qr_url": str(login.image_url)},
             errors={"base": error} if error else {},
         )
 

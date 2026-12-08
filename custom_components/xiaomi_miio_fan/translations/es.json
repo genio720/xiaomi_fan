@@ -25,10 +25,6 @@
           "region": "Región"
         }
       },
-      "cloud_login": {
-        "title": "Autorizar el inicio de sesión en Xiaomi",
-        "description": "[Abre el código QR de Xiaomi]({qr_url}), escanéalo y autoriza el inicio de sesión. Luego vuelve aquí y pulsa Enviar."
-      },
       "cloud_device": {
         "title": "Seleccionar un ventilador",
         "description": "Elige el ventilador que quieres configurar.",
@@ -56,6 +52,9 @@
         }
       }
     },
+    "progress": {
+      "cloud_login": "[Abre el código QR de Xiaomi]({qr_url}) y escanéalo para autorizar el inicio de sesión. También puedes [abrir el inicio de sesión de Xiaomi]({login_url}) en este dispositivo. Mantén esta ventana abierta. El asistente avanzará automáticamente cuando Xiaomi confirme el inicio de sesión."
+    },
     "error": {
       "cannot_connect": "No se pudo comunicar con el ventilador. Comprueba la dirección y el token.",
       "invalid_host": "Introduce la dirección IP o el nombre de host del ventilador.",
@@ -64,7 +63,6 @@
       "unsupported_model": "El modelo detectado no es compatible. Selecciónalo manualmente si aparece en la lista.",
       "cloud_unavailable": "No se pudo completar la solicitud a Xiaomi. Inténtalo de nuevo o usa el token manual.",
       "qr_expired": "El código QR caducó. Pulsa Enviar para solicitar otro.",
-      "qr_pending": "Xiaomi sigue esperando autorización. Escanea el código, autoriza el inicio de sesión y vuelve a pulsar Enviar.",
       "no_cloud_fans": "No se encontraron ventiladores compatibles con token local en esta región."
     },
     "abort": {

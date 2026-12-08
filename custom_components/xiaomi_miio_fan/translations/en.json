@@ -25,10 +25,6 @@
           "region": "Region"
         }
       },
-      "cloud_login": {
-        "title": "Approve sign-in with Xiaomi",
-        "description": "[Open the Xiaomi QR code]({qr_url}), scan it and approve sign-in. Then return here and submit."
-      },
       "cloud_device": {
         "title": "Select your fan",
         "description": "Choose the fan to configure.",
@@ -56,6 +52,9 @@
         }
       }
     },
+    "progress": {
+      "cloud_login": "[Open the Xiaomi QR code]({qr_url}) and scan it to approve sign-in. You can also [open Xiaomi sign-in]({login_url}) on this device. Keep this dialog open. It will continue automatically once Xiaomi confirms sign-in."
+    },
     "error": {
       "cannot_connect": "Could not communicate with the fan. Check its address and token.",
       "invalid_host": "Enter the fan's IP address or hostname.",
@@ -64,7 +63,6 @@
       "unsupported_model": "The reported model is unsupported. Select the model manually if it is listed.",
       "cloud_unavailable": "Could not complete the request to Xiaomi. Try again or use the manual token option.",
       "qr_expired": "The QR code expired. Submit to request a new code.",
-      "qr_pending": "Xiaomi is still waiting for approval. Scan the code, approve sign-in and submit again.",
       "no_cloud_fans": "No compatible fans with a local token were found in this region."
     },
     "abort": {
